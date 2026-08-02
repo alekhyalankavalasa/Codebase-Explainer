@@ -1,68 +1,86 @@
 # System Design for Codebase Explainer
 
-This document outlines the high-level architecture, components, data flows, and deployment considerations for the Codebase Explainer project.
+This document outlines the high-level architecture, components, data flows, and deployment considerations for Codebase Explainer. It reflects the repository's current implementation choices, including the use of ChromaDB for vector storage.
 
 Goals
-- Provide accurate, efficient natural-language explanations of codebases.
-- Support large repositories and long-running analysis tasks with scalability and fault tolerance.
-- Provide a responsive web UI for exploration and Q&A over code.
+- Provide accurate explanations and Q&A over codebases.
+- Scale to large repositories with fault-tolerant ingestion.
+- Deliver a responsive web UI for exploration and analysis.
 
-Components
+Core components
 1. Frontend (TypeScript)
-- Single Page App (React/Next/Vite)
-- Pages: repo onboarding, explorer, search/Q&A, file viewer, admin
-- Communicates with backend via REST and WebSocket for live updates
+   - SPA (React/Next/Vite)
+   - Pages: onboarding, explorer, code viewer, search/Q&A, admin
+   - Uses REST + WebSocket for updates and progress streaming
 
 2. Backend API (Python)
-- REST API (FastAPI/Flask)
-- Endpoints: repo ingestion, task status, query, file fetch, user management
-- Authentication via JWT/OAuth
+   - FastAPI for endpoints: /ingest, /status, /query, /file, /auth
+   - Authentication: OAuth / JWT for users and API clients
+   - Input validation, rate-limiting, and observability hooks
 
-3. Ingestion & Analysis Worker(s)
-- Worker framework: Celery/RQ/Prefect
-- Steps: clone repo, language detection, static analysis (AST parsing), extract symbols & docstrings, chunk code, embed chunks, index to vector DB
+3. Ingestion & Analysis Workers
+   - Worker framework: Celery / RQ / Prefect
+   - Pipeline steps:
+     1. Clone repository (or accept uploaded archive)
+     2. Language detection and size heuristics
+     3. Static analysis: AST parsing, symbol extraction, docstrings
+     4. Chunking code into context windows
+     5. Create embeddings for chunks
+     6. Index embeddings into ChromaDB (vector store)
+     7. Persist metadata and artifacts to storage
 
-4. Storage & Databases
-- Relational DB: Postgres for metadata, tasks, users
-- Object Storage: S3 for repo archives and artifacts
-- Vector DB: Weaviate/Pinecone/Milvus for embeddings
-- Cache: Redis for task queue and caching
+4. Storage and Databases
+   - Postgres: repository metadata, users, tasks, and ACLs
+   - Object store (S3): repo archives, artifacts, and large outputs
+   - Vector store: ChromaDB (used by this project for embedding storage and retrieval)
+   - Redis: broker and cache
 
-5. Embeddings & LLMs
-- Embedding models: OpenAI embeddings, or local models (sentence-transformers)
-- LLM for Q&A: external API (OpenAI/GPT) or self-hosted LLaMA/LLM
-- Retrieval pipeline: top-k dense retrieval + reranker
+5. ML / LLM components
+   - Embeddings provider: OpenAI or local sentence-transformers
+   - LLM for answer composition: managed API (OpenAI) or self-hosted models
+   - Retrieval-augmented generation:
+     - Dense retrieval (Chroma top-k)
+     - Optional reranker and context pruning
 
-6. Orchestration & Infrastructure
-- Kubernetes for scalable deployments
-- CI/CD pipelines for tests and deployment
-- Monitoring: Prometheus + Grafana
+6. Orchestration & Monitoring
+   - Kubernetes for running API + workers + services (optional)
+   - CI/CD (GitHub Actions) for tests and container builds
+   - Observability: Prometheus + Grafana, structured logs, and traces
 
-Data Flow
-1. User triggers ingestion with a Git URL.
-2. Backend enqueues ingestion task.
-3. Worker clones repo, runs analyzers to extract code units, creates embeddings, uploads artifacts to storage, updates DB with metadata.
-4. Frontend polls task status or subscribes via WebSocket.
-5. For queries, backend retrieves top-K embeddings from vector DB, composes prompt with context, calls LLM, and returns response.
+Data flow (ingestion)
+1. User submits a repo URL or upload.
+2. API validates and enqueues ingestion task.
+3. Worker clones repo and extracts code units.
+4. Worker chunks and embeds content; stores embeddings and metadata in ChromaDB.
+5. Worker writes metadata (files, symbols, timestamps) to Postgres and artifacts to S3.
+6. UI polls or receives push updates for task progress.
 
-Scaling and Performance
-- Horizontal worker autoscaling based on queue length
-- Sharding vector DB or using managed providers for large-scale vector storage
-- Caching frequent queries and precomputing popular repos
+Query flow (Q&A)
+1. User submits a natural-language query.
+2. API converts query to embedding and queries ChromaDB for top-K contexts.
+3. API composes prompt with retrieved context and calls LLM.
+4. API returns LLM response alongside provenance (file links, snippets).
 
-Security
-- Sandbox repo analysis in containers; limit resource and network access
-- Sanitize any code execution; disallow running arbitrary code unless in approved sandbox
-- Secure secrets with HashiCorp Vault or cloud secret manager
+Scaling & performance
+- ChromaDB can be run in-process for small deployments or hosted as a separate service for larger scale.
+- Batch embedding requests to reduce latency and cost.
+- Horizontal worker autoscaling and caching for frequently requested repos.
+
+Security & sandboxing
+- Run ingestion in isolated containers with restricted network access.
+- Sanitize inputs and treat repositories as untrusted content.
+- Protect secrets using secret managers (Vault, cloud-managed secrets).
 
 Cost considerations
-- Embedding and LLM API costs; allow option for self-hosted models
-- Storage costs for archived repos and embeddings
+- Embeddings and LLM calls are the primary recurring cost: provide self-hosted options or caching strategies to reduce calls.
+- Storage for embeddings and repo archives should be lifecycle-managed (expire old artifacts).
 
-Observability
-- Structured logs
-- Request tracing
-- Task metrics: ingestion time, embedding ops, query latency
+Observability & metrics
+- Track: ingestion duration, embedding counts, query latency, task failures, worker utilization.
+- Use alerting for task queue growth, worker failures, and API errors.
 
-Appendix
-- Data model examples, API contracts, and deployment manifests should be added to this doc as the implementation stabilizes.
+Next steps / Appendix
+- Add ERD for Postgres schema (repos, files, tasks, users)
+- Provide OpenAPI spec for backend
+- Add deployment manifests and Helm charts
+- Document how Chroma is initialized in the code (config values, path/host/port)

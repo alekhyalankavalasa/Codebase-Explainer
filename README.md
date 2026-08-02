@@ -2,7 +2,7 @@
 
 A full-stack GenAI portfolio project that analyzes public Python repositories, builds a function-call graph, and answers code questions with grounded citations.
 
-This repository uses FastAPI for the backend and a React + TypeScript + Vite frontend. Embeddings and semantic search are stored using ChromaDB (Chroma). If you use a different vector store in production (Weaviate, Pinecone, Milvus, etc.), update configuration and docs accordingly.
+This repository uses FastAPI for the backend and a React + TypeScript + Vite frontend. It stores embeddings and metadata in ChromaDB persisted in the repository at backend/chroma_db.
 
 Language composition (approx.)
 - Python — 58% (backend, analysis)
@@ -13,68 +13,52 @@ Language composition (approx.)
 Project structure
 
 - backend/: FastAPI service (API + analysis pipeline)
+  - backend/app/embeddings.py — embedding + Chroma helpers
+  - backend/app/rag.py — retrieval + generation pipeline (calls Groq)
+  - backend/chroma_db/ — persisted Chroma database files (chroma.sqlite3 present)
 - frontend/: React + TypeScript + Vite app
 - docs/: design docs and API contracts
 - tests/: unit & integration tests
 
-Features
+Key implementation details (confirmed)
+- Vector store: ChromaDB persisted to disk at backend/chroma_db (the repo contains chroma.sqlite3).
+- Embeddings: sentence-transformers model all-MiniLM-L6-v2 is used in the embedding pipeline.
+- LLM / generation: the code uses Groq (the code expects GROQ_API_KEY and uses a Groq client).
 
-- Repository ingestion and static analysis (AST parsing, symbol extraction)
-- Function-call graph construction for Python repos
-- Chunking + embeddings and ChromaDB for semantic retrieval
-- Natural-language Q&A over source code with grounded citations
-- Web UI for browsing, searching, and exploring explanations
-
-Tech stack (observed / suggested)
-- Backend: Python (FastAPI)
-- Frontend: TypeScript (React + Vite)
-- Vector store: ChromaDB (used in this repo)
-- Storage & infra: Postgres (metadata), S3-compatible object storage (archives), Redis (cache/queue)
-- Workers: Celery / RQ (optional)
-- Embeddings & LLM: OpenAI (or local alternatives)
+Environment variables (observed in code)
+- GROQ_API_KEY — API key used by the Groq client for generation
+- (Chroma persistence is set to backend/chroma_db by default in the code; no separate CHROMA env var is required for the default local setup)
+- If you change providers or run Chroma as a remote server, update backend/app/embeddings.py accordingly.
 
 Quickstart (local)
 Prereqs
 - Python 3.10+
 - Node 16+
-- PostgreSQL (or Docker)
-- Redis (or Docker)
-- Optional: Docker
 
 1. Clone
-
 ```bash
 git clone https://github.com/alekhyalankavalasa/Codebase-Explainer.git
 cd Codebase-Explainer
 ```
 
 2. Backend (example)
-
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn backend.main:app --reload
+pip install -r backend/requirements.txt
+uvicorn backend.app.main:app --reload
 ```
 
 3. Frontend
-
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Configuration
-- Use `.env` for secrets and connection strings. Typical variables:
-  - DATABASE_URL
-  - REDIS_URL
-  - CHROMA_SETTINGS (host/port or path) or VECTOR_DB_URL
-  - LLM_API_KEY
-
-Notes about ChromaDB
-- This project stores embeddings and metadata in ChromaDB. Chroma can be run locally (in-process) or as a service depending on your setup. See backend code/config for how CHROMA is initialized.
-- If you plan to switch providers, adapt the embedding/indexing layer and update the config and docs.
+Notes
+- The repo already contains a persisted Chroma DB at backend/chroma_db (chroma.sqlite3). If you want to reinitialize or run Chroma in a different mode, see backend/CHROMA_USAGE.md for examples.
+- The RAG pipeline uses Groq for generation. Set GROQ_API_KEY in your environment before running the API.
 
 Contributing
 - Open issues for bugs/features
@@ -82,4 +66,3 @@ Contributing
 
 License
 - Add a LICENSE file (e.g., MIT) and update this section.
-
